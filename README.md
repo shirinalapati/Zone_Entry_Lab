@@ -220,15 +220,27 @@ The app title in the UI is **Zone Entries and Shot Generation in the NHL** (brow
 
 ## Deployment overview
 
-1. **Push this repository to GitHub** (or another Git host). Ensure `.gitignore` excludes large raw JSON, local DBs, and secrets; keep `requirements.txt` up to date.  
-2. **Choose a host** that runs Streamlit (e.g. **Streamlit Community Cloud**, or a container platform).  
-3. **Point the service** at:
-   - **Main file:** `app/streamlit_app.py`  
-   - **Python version:** compatible with your `requirements.txt` (3.10+ recommended).  
-4. **Data:** the app expects a built SQLite database at `data/processed/nhl_zone_entries.sqlite3` (see `src/utils.py`). For cloud deploys you typically **upload or mount** that file, or run the ingest/clean/sequences/aggregate steps in a **build step** or **scheduled job**—it is too large to generate on every cold start without a plan.  
-5. **Secrets:** if you add API keys later, use the host’s secret manager, not the repo.
+1. **Push this repository to GitHub** (or another Git host). Ensure `.gitignore` excludes large raw JSON and the SQLite file; keep `requirements.txt` up to date.  
+2. **Choose a host** that runs Streamlit (e.g. **Streamlit Community Cloud**).  
+3. **App entrypoint:** `app/streamlit_app.py` · **Branch:** usually `main`.
 
-For Streamlit Community Cloud specifically: connect the repo, set the entrypoint to `app/streamlit_app.py`, and configure any data files or secrets in the dashboard.
+### Streamlit Community Cloud + database (required)
+
+The SQLite file **`data/processed/nhl_zone_entries.sqlite3`** is **not** committed (too large for GitHub). The app can still run in the cloud if you provide a **direct HTTPS download URL** on first launch:
+
+1. Build the DB locally with the pipeline (see above).  
+2. **Upload the file** somewhere reachable by HTTPS. A common pattern is a **GitHub Release**: create a release, attach `nhl_zone_entries.sqlite3` as a release asset, then copy the **browser download URL** for that asset (it should look like `https://github.com/OWNER/REPO/releases/download/TAG/nhl_zone_entries.sqlite3`).  
+3. In Streamlit Cloud → your app → **Settings → Secrets**, add:
+
+   ```toml
+   SQLITE_DOWNLOAD_URL = "https://github.com/OWNER/REPO/releases/download/TAG/nhl_zone_entries.sqlite3"
+   ```
+
+4. Redeploy or restart the app. The first load may take **several minutes** while the file downloads.
+
+Alternatively set the same URL in the environment as `SQLITE_DOWNLOAD_URL` or `NHL_ZONE_ENTRIES_SQLITE_URL`.
+
+**Local runs** do not need this secret if the SQLite file already exists under `data/processed/`.
 
 ---
 

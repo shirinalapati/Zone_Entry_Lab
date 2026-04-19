@@ -8,6 +8,7 @@ Run from the repository root:
 
 from __future__ import annotations
 
+import os
 import sqlite3
 import sys
 from pathlib import Path
@@ -26,6 +27,57 @@ from team_labels import team_full_name, team_select_label  # noqa: E402
 from utils import DEFAULT_DB_PATH, DEFAULT_HEADERS, SEASON_IDS  # noqa: E402
 
 import visuals  # noqa: E402
+
+
+def _sqlite_download_url() -> Optional[str]:
+    """HTTPS URL to fetch `nhl_zone_entries.sqlite3` when the file is not in the repo (e.g. Streamlit Cloud)."""
+    for key in ("SQLITE_DOWNLOAD_URL", "NHL_ZONE_ENTRIES_SQLITE_URL"):
+        v = os.environ.get(key, "").strip()
+        if v:
+            return v
+    try:
+        sec = st.secrets
+        for key in ("SQLITE_DOWNLOAD_URL", "NHL_ZONE_ENTRIES_SQLITE_URL"):
+            try:
+                out = str(sec[key]).strip()
+                if out:
+                    return out
+            except KeyError:
+                continue
+    except Exception:
+        pass
+    return None
+
+
+def _ensure_sqlite_database() -> Path:
+    """
+    Ensure DEFAULT_DB_PATH exists. If missing and SQLITE_DOWNLOAD_URL is set (env or Streamlit secrets),
+    download the file once (e.g. host the DB as a GitHub Release asset or other HTTPS URL).
+    """
+    from utils import ensure_dirs
+
+    ensure_dirs()
+    dest = Path(DEFAULT_DB_PATH)
+    if dest.exists() and dest.stat().st_size > 4096:
+        return dest
+    url = _sqlite_download_url()
+    if not url:
+        return dest
+    with st.spinner("Downloading database (first run only; large file — may take several minutes)..."):
+        r = requests.get(url, headers=DEFAULT_HEADERS, timeout=900, stream=True)
+        r.raise_for_status()
+        part = dest.with_suffix(".sqlite3.part")
+        try:
+            with open(part, "wb") as f:
+                for chunk in r.iter_content(chunk_size=65536):
+                    if chunk:
+                        f.write(chunk)
+            part.replace(dest)
+        except Exception:
+            if part.exists():
+                part.unlink(missing_ok=True)
+            raise
+    return dest
 
 
 @st.cache_data(ttl=60 * 60 * 24, show_spinner=False)
@@ -653,11 +705,18 @@ def main() -> None:
     st.title("Zone Entries and Shot Generation in the NHL")
     st.caption("Sequence-based offensive zone entry research — 2024–25 and 2025–26 NHL regular seasons (public play-by-play).")
 
-    db_path = str(DEFAULT_DB_PATH)
-    if not Path(db_path).exists():
+    try:
+        db_path = str(_ensure_sqlite_database())
+    except Exception as ex:  # noqa: BLE001
+        st.error(f"Could not prepare the SQLite database: {ex}")
+        st.stop()
+
+    if not Path(db_path).exists() or Path(db_path).stat().st_size < 4096:
         st.error(
-            f"Database not found at `{db_path}`. From the repo root, run `python src/ingest.py`, "
-            "`python src/clean.py`, `python src/sequences.py`, and `python src/aggregate.py` (see README)."
+            f"Database not found at `{db_path}`. **Local:** from the repo root, run `python src/ingest.py`, "
+            "`python src/clean.py`, `python src/sequences.py`, and `python src/aggregate.py` (see README). "
+            "**Streamlit Cloud:** add secret `SQLITE_DOWNLOAD_URL` with an HTTPS link to `nhl_zone_entries.sqlite3` "
+            "(e.g. a GitHub Release asset), or include the file in the deployment environment."
         )
         st.stop()
 
