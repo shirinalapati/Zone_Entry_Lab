@@ -1,0 +1,18 @@
+__pycache__/
+*.py[cod]
+.Python
+.env
+.venv/
+venv/
+.idea/
+.vscode/
+.DS_Store
+*.log
+
+# Large local artifacts (regenerate via pipeline)
+data/raw/*.json
+data/processed/*.db
+data/processed/*.sqlite3
+data/processed/*.parquet
+data/processed/*.csv
+notebooks/.ipynb_checkpoints/
